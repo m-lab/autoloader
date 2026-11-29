@@ -87,10 +87,10 @@ func hiveLoadConfig(hivePrefix string, schema bigquery.Schema, uri ...string) bi
 		// The layout has plain directories (<experiment>/<datatype>/YYYY/MM/DD)
 		// after the org=<name> component. BigQuery's documentation only shows
 		// key=value directories immediately followed by the file name and does
-		// not say whether this is supported. From our own observation,
-		// BigQuery picks up key=value components anywhere in the path under
-		// the source URI prefix (verified in mlab-sandbox, where v3 rows carry
-		// the org from the path).
+		// not say whether this is supported. From our own observation, it is:
+		// BigQuery takes the org from the first org=<name> component under the
+		// source URI prefix, ignores any later one, and treats the remaining
+		// directories as part of the object name.
 		HivePartitioningOptions: &bigquery.HivePartitioningOptions{
 			Mode:            bigquery.StringHivePartitioningMode,
 			SourceURIPrefix: hivePrefix,
