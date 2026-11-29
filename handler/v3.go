@@ -32,7 +32,7 @@ type ClientV3 struct {
 // StorageClientV3 is an interface for types that support the storage
 // operations of v3 datatypes.
 type StorageClientV3 interface {
-	GetDatatypes(context.Context) []*apiv3.Datatype
+	GetDatatypes(context.Context) ([]*apiv3.Datatype, error)
 	GetDirs(context.Context, *apiv3.Datatype, string, string) ([]gcsv3.Dir, error)
 }
 
@@ -67,7 +67,14 @@ func (c *ClientV3) Load(w http.ResponseWriter, r *http.Request) {
 
 	ctx := r.Context()
 	errs := []string{}
-	for _, dt := range c.storage.GetDatatypes(ctx) {
+	datatypes, err := c.storage.GetDatatypes(ctx)
+	if err != nil {
+		log.Printf("failed to get v3 datatypes: %v", err)
+		errs = append(errs, fmt.Sprintf("failed to get v3 datatypes: %s", err.Error()))
+	}
+	datatypes, dupErrs := uniqueTables(datatypes)
+	errs = append(errs, dupErrs...)
+	for _, dt := range datatypes {
 		t := time.Now()
 		status := "OK"
 		if err := c.processDatatype(ctx, dt, opts); err != nil {
@@ -84,6 +91,37 @@ func (c *ClientV3) Load(w http.ResponseWriter, r *http.Request) {
 	}
 
 	w.WriteHeader(http.StatusOK)
+}
+
+// uniqueTables returns the datatypes whose destination table no other datatype
+// shares, and an error message for each table that several share. A table's
+// name has no bucket in it and a load replaces a whole partition, so two
+// buckets with the same experiment and datatype would overwrite each other's
+// data: neither is loaded.
+func uniqueTables(datatypes []*apiv3.Datatype) ([]*apiv3.Datatype, []string) {
+	sources := map[string][]string{}
+	for _, dt := range datatypes {
+		table := dt.Dataset() + "." + dt.Table()
+		sources[table] = append(sources[table], dt.HivePrefix)
+	}
+
+	unique := make([]*apiv3.Datatype, 0, len(datatypes))
+	errs := []string{}
+	reported := map[string]bool{}
+	for _, dt := range datatypes {
+		table := dt.Dataset() + "." + dt.Table()
+		if len(sources[table]) == 1 {
+			unique = append(unique, dt)
+			continue
+		}
+		if !reported[table] {
+			reported[table] = true
+			msg := fmt.Sprintf("not loading %s: it has more than one source: %s", table, strings.Join(sources[table], ", "))
+			log.Print(msg)
+			errs = append(errs, msg)
+		}
+	}
+	return unique, errs
 }
 
 // processDatatype gets or creates the dataset and the table of a
