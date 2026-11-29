@@ -250,8 +250,9 @@ func (c *ClientV3) loadDate(ctx context.Context, ds bqiface.Dataset, dt *apiv3.D
 	}
 
 	err := c.bq.LoadHive(ctx, ds, partition, dt, paths...)
+	// Count the failure only if the request was not cancelled: a cancelled
+	// request says nothing about the data.
 	if err != nil && ctx.Err() == nil {
-		// A cancelled request says nothing about the data.
 		countLoadErrors(dt, err)
 	}
 	return err
