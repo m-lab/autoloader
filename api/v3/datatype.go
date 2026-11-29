@@ -4,6 +4,11 @@ import (
 	"github.com/m-lab/autoloader/api"
 )
 
+// OrgNamePattern is the regular expression of a valid organization name:
+// lowercase letters, digits and hyphens, starting and ending with a letter
+// or a digit. It has no capturing groups, so it can be wrapped in one.
+const OrgNamePattern = `[a-z0-9](?:[a-z0-9-]*[a-z0-9])?`
+
 // Datatype is a v3 datatype. All organizations share its table, and the
 // organization of a row is taken from the "org=<name>" component of the
 // object path by a hive-partitioned load.

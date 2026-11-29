@@ -80,6 +80,13 @@ func hiveLoadConfig(hivePrefix string, schema bigquery.Schema, uri ...string) bi
 		// The table always exists before a load. A load must never create it,
 		// because it would lack the partitioning and clustering.
 		CreateDisposition: bigquery.CreateNever,
+		// The layout has plain directories (<experiment>/<datatype>/YYYY/MM/DD)
+		// after the org=<name> component. BigQuery's documentation only shows
+		// key=value directories immediately followed by the file name and does
+		// not say whether this is supported. From our own observation,
+		// BigQuery picks up key=value components anywhere in the path under
+		// the source URI prefix (verified in mlab-sandbox, where v3 rows carry
+		// the org from the path).
 		HivePartitioningOptions: &bigquery.HivePartitioningOptions{
 			Mode:            bigquery.StringHivePartitioningMode,
 			SourceURIPrefix: hivePrefix,

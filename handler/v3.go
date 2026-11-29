@@ -89,7 +89,7 @@ func (c *ClientV3) Load(w http.ResponseWriter, r *http.Request) {
 // processDatatype gets or creates the dataset and the table of a
 // datatype, updates the table's schema and loads the data.
 func (c *ClientV3) processDatatype(ctx context.Context, dt *apiv3.Datatype, opts *LoadOptions) error {
-	count := func(operation string, err error) {
+	countOp := func(operation string, err error) {
 		status := "OK"
 		if err != nil {
 			status = "error"
@@ -97,22 +97,25 @@ func (c *ClientV3) processDatatype(ctx context.Context, dt *apiv3.Datatype, opts
 		metrics.BigQueryOperationsTotal.WithLabelValues(dt.Version, dt.Experiment, dt.Name, operation, status).Inc()
 	}
 
-	// Get or create dataset.
+	// Get or create dataset. Note the simplified error handling: when `GetDataset` fails we
+	// attempt `CreateDataset` on any error. This may cause spurious "already exists" errors
+	// returned by `CreateDataset` if `GetDataset` failed due to a transient error. This is a
+	// trade-off between error-handling precision and writing simple code.
 	ds, err := c.bq.GetDataset(ctx, dt.Dataset())
 	if err != nil {
 		ds, err = c.bq.CreateDataset(ctx, dt.Datatype)
-		count("create-dataset", err)
+		countOp("create-dataset", err)
 		if err != nil {
 			log.Printf("failed to create BigQuery dataset %s: %v", dt.Dataset(), err)
 			return err
 		}
 	}
 
-	// Get or create table.
+	// Get or create table. (Simplified error handling; see above comment.)
 	_, err = c.bq.GetTableMetadata(ctx, ds, dt.Table())
 	if err != nil {
 		_, err = c.bq.CreateTableV3(ctx, ds, dt)
-		count("create-table", err)
+		countOp("create-table", err)
 		if err != nil {
 			log.Printf("failed to create BigQuery table %s.%s: %v", dt.Dataset(), dt.Table(), err)
 			return err
@@ -121,11 +124,16 @@ func (c *ClientV3) processDatatype(ctx context.Context, dt *apiv3.Datatype, opts
 		opts = periodOpts("everything")
 	}
 
-	// Update the schema on every run. Comparing the schema file's time with
-	// the table's, as v1 and v2 do, misses a file uploaded while a run is in
-	// progress: by the next run it is older than the table.
+	// Update the schema on every run. v1 and v2 update it only when the
+	// schema file is newer than the table, which misses a file uploaded
+	// after a run read it but before that run's loads finish: on every
+	// later run the file is older than the table.
+	//
+	// Note that BigQuery only accepts compatible changes (e.g., new
+	// NULLABLE columns): with an incompatible file, this update fails and
+	// no date of the datatype is loaded until the file is fixed.
 	err = c.bq.UpdateSchemaV3(ctx, ds, dt)
-	count("update-schema", err)
+	countOp("update-schema", err)
 	if err != nil {
 		log.Printf("failed to update BigQuery table %s.%s: %v", dt.Dataset(), dt.Table(), err)
 		return err
@@ -133,7 +141,7 @@ func (c *ClientV3) processDatatype(ctx context.Context, dt *apiv3.Datatype, opts
 
 	// Load data.
 	err = c.load(ctx, ds, dt, opts)
-	count("load", err)
+	countOp("load", err)
 	return err
 }
 
@@ -169,7 +177,7 @@ func (c *ClientV3) load(ctx context.Context, ds bqiface.Dataset, dt *apiv3.Datat
 	log.Printf("started loading data to BigQuery table %s.%s for dates %s to %s",
 		dt.Dataset(), dt.Table(), opts.start, opts.end)
 
-	loaded := 0
+	loaded, failed := 0, 0
 	for _, date := range dates {
 		if ctx.Err() != nil {
 			// The request was cancelled: every remaining call would fail.
@@ -183,21 +191,22 @@ func (c *ClientV3) load(ctx context.Context, ds bqiface.Dataset, dt *apiv3.Datat
 		if !c.changed(ctx, ds, partition, group, opts) {
 			continue
 		}
-		loaded++
 
 		unix := float64(group[0].Date.Unix())
 		e := c.loadDate(ctx, ds, dt, date, group)
 		if e != nil {
 			err = e
+			failed++
 			log.Printf("failed to load %s to BigQuery table %s.%s: %v", date, dt.Dataset(), partition, e)
 			metrics.LoadedDates.WithLabelValues(dt.Version, dt.Experiment, dt.Name, opts.period, "error").Set(unix)
 			continue
 		}
+		loaded++
 		metrics.LoadedDates.WithLabelValues(dt.Version, dt.Experiment, dt.Name, opts.period, "OK").Set(unix)
 	}
 
-	log.Printf("finished loading data to BigQuery table %s.%s for dates %s to %s, loaded %d of %d dates, duration: %s",
-		dt.Dataset(), dt.Table(), opts.start, opts.end, loaded, len(dates), time.Since(t))
+	log.Printf("finished loading data to BigQuery table %s.%s for dates %s to %s, loaded %d and failed %d of %d dates (%d skipped), duration: %s",
+		dt.Dataset(), dt.Table(), opts.start, opts.end, loaded, failed, len(dates), len(dates)-loaded-failed, time.Since(t))
 
 	return err
 }
@@ -248,14 +257,15 @@ func (c *ClientV3) loadDate(ctx context.Context, ds bqiface.Dataset, dt *apiv3.D
 	return err
 }
 
-// orgInPath captures the org of an object path under a hive prefix.
-var orgInPath = regexp.MustCompile(`/org=([^/\s]+)/`)
+// orgInPath captures the org of an object path under a hive prefix. It only
+// matches valid org names (see apiv3.OrgNamePattern).
+var orgInPath = regexp.MustCompile(`/org=(` + apiv3.OrgNamePattern + `)/`)
 
 // unknown is the label value for an org or a reason that an error does not
 // name.
 const unknown = "unknown"
 
-// loadFailure is one org and BigQuery reason to count for a failed load.
+// loadFailure is an (org, reason) pair to count for a failed load job.
 type loadFailure struct {
 	org    string
 	reason string

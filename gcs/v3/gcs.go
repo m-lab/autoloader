@@ -20,7 +20,7 @@ import (
 
 var (
 	// orgPrefix matches a top-level "org=<name>" prefix and captures the name.
-	orgPrefix = regexp.MustCompile(`^org=([a-z0-9]([a-z0-9-]*[a-z0-9])?)$`)
+	orgPrefix = regexp.MustCompile(`^org=(` + apiv3.OrgNamePattern + `)$`)
 	// dateDir matches the "YYYY/MM/DD/" start of an object name relative to
 	// its datatype directory and captures the date.
 	dateDir = regexp.MustCompile(`^(\d{4}/\d{2}/\d{2})/`)
@@ -127,7 +127,7 @@ func getDatatype(ctx context.Context, b *storagex.Bucket, schema *storagex.Objec
 }
 
 // getBucketOrgs gets the list of organizations uploading data to a bucket, in
-// lexicographic order.
+// the order GCS lists them.
 func getBucketOrgs(ctx context.Context, b *storagex.Bucket) ([]string, error) {
 	orgs := make([]string, 0)
 
