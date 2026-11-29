@@ -66,14 +66,14 @@ func Test_schemaV3(t *testing.T) {
 		wantOrgErr bool
 	}{
 		{
-			name:   "org-appended-last",
+			name:   "org-prepended-first",
 			schema: file,
-			want:   append(mustSchema(file), orgField),
+			want:   append(bigquery.Schema{orgField}, mustSchema(file)...),
 		},
 		{
 			name:   "nested-org-allowed",
 			schema: nestedSchema,
-			want:   append(mustSchema(nestedSchema), orgField),
+			want:   append(bigquery.Schema{orgField}, mustSchema(nestedSchema)...),
 		},
 		{
 			name:       "org-column",
@@ -122,7 +122,7 @@ func Test_tableMetadataV3(t *testing.T) {
 		testingx.Must(t, err, "tableMetadataV3() failed")
 		want := &bigquery.TableMetadata{
 			Name:   "ndt7_raw",
-			Schema: append(mustSchema(file), &bigquery.FieldSchema{Name: "org", Type: bigquery.StringFieldType}),
+			Schema: append(bigquery.Schema{{Name: "org", Type: bigquery.StringFieldType}}, mustSchema(file)...),
 			TimePartitioning: &bigquery.TimePartitioning{
 				Type:                   bigquery.DayPartitioningType,
 				Field:                  "date",
@@ -236,7 +236,7 @@ func TestClient_UpdateSchemaV3(t *testing.T) {
 		{
 			name:   "success",
 			schema: file,
-			want:   append(mustSchema(file), &bigquery.FieldSchema{Name: "org", Type: bigquery.StringFieldType}),
+			want:   append(bigquery.Schema{{Name: "org", Type: bigquery.StringFieldType}}, mustSchema(file)...),
 		},
 		{
 			name:    "org-column",

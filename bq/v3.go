@@ -22,10 +22,13 @@ const orgColumn = "org"
 // column that the autoloader adds itself.
 var ErrOrgColumn = errors.New("schema must not define an org column")
 
-// schemaV3 returns the schema of a v3 table: the schema file's fields
-// followed by a nullable STRING column named "org". A schema file that
-// already has a top-level "org" column, in any letter case, is an error
-// wrapping ErrOrgColumn.
+// schemaV3 returns the schema of a v3 table: a nullable STRING column named
+// "org" followed by the schema file's fields. The "org" column comes first
+// because BigQuery appends new columns to a table whatever their position in
+// the updated schema: as the first column it keeps its position, and the
+// table keeps the order of the schema file, when the file gains columns. A
+// schema file that already has a top-level "org" column, in any letter case,
+// is an error wrapping ErrOrgColumn.
 func schemaV3(dt *apiv3.Datatype) (bigquery.Schema, error) {
 	schema, err := bigquery.SchemaFromJSON(dt.Schema)
 	if err != nil {
@@ -37,10 +40,11 @@ func schemaV3(dt *apiv3.Datatype) (bigquery.Schema, error) {
 			return nil, fmt.Errorf("%w: found %q", ErrOrgColumn, f.Name)
 		}
 	}
-	return append(schema, &bigquery.FieldSchema{
+	org := &bigquery.FieldSchema{
 		Name: orgColumn,
 		Type: bigquery.StringFieldType,
-	}), nil
+	}
+	return append(bigquery.Schema{org}, schema...), nil
 }
 
 // tableMetadataV3 returns the metadata used to create a v3 table:
