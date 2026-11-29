@@ -298,7 +298,7 @@ func (c *ClientV3) loadDate(ctx context.Context, ds bqiface.Dataset, dt *apiv3.D
 
 // orgInPath captures the org of an object path under a hive prefix. It only
 // matches valid org names (see apiv3.OrgNamePattern).
-var orgInPath = regexp.MustCompile(`/org=(` + apiv3.OrgNamePattern + `)/`)
+var orgInPath = regexp.MustCompile(`/` + apiv3.OrgKey + `=(` + apiv3.OrgNamePattern + `)/`)
 
 // unknown is the label value for an org or a reason that an error does not
 // name.

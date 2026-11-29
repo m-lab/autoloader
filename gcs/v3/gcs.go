@@ -20,7 +20,7 @@ import (
 
 var (
 	// orgPrefix matches a top-level "org=<name>" prefix and captures the name.
-	orgPrefix = regexp.MustCompile(`^org=(` + apiv3.OrgNamePattern + `)$`)
+	orgPrefix = regexp.MustCompile(`^` + apiv3.OrgKey + `=(` + apiv3.OrgNamePattern + `)$`)
 	// dateDir matches the "YYYY/MM/DD/" start of an object name relative to
 	// its datatype directory and captures the date.
 	dateDir = regexp.MustCompile(`^(\d{4}/\d{2}/\d{2})/`)
@@ -167,7 +167,7 @@ func (c *Client) GetDirs(ctx context.Context, dt *apiv3.Datatype, start, end str
 
 	var dirs []Dir
 	for _, org := range orgs {
-		orgDirs, err := getOrgDirs(ctx, dt.Bucket, org, path.Join(prefix, "org="+org, dt.Experiment, dt.Name), start, end)
+		orgDirs, err := getOrgDirs(ctx, dt.Bucket, org, path.Join(prefix, apiv3.OrgKey+"="+org, dt.Experiment, dt.Name), start, end)
 		if err != nil {
 			log.Printf("failed to list bucket: %v", err)
 			return nil, err

@@ -16,7 +16,7 @@ import (
 
 // orgColumn is the column of a v3 table that holds the organization,
 // taken from the "org=<name>" component of the object path.
-const orgColumn = "org"
+const orgColumn = apiv3.OrgKey
 
 // ErrOrgColumn is returned when the schema file of a v3 datatype defines the
 // column that the autoloader adds itself.
