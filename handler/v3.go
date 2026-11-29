@@ -89,7 +89,7 @@ func (c *ClientV3) Load(w http.ResponseWriter, r *http.Request) {
 // processDatatype gets or creates the dataset and the table of a
 // datatype, updates the table's schema and loads the data.
 func (c *ClientV3) processDatatype(ctx context.Context, dt *apiv3.Datatype, opts *LoadOptions) error {
-	countOp := func(operation string, err error) {
+	incrementOpsMetric := func(operation string, err error) {
 		status := "OK"
 		if err != nil {
 			status = "error"
@@ -104,7 +104,7 @@ func (c *ClientV3) processDatatype(ctx context.Context, dt *apiv3.Datatype, opts
 	ds, err := c.bq.GetDataset(ctx, dt.Dataset())
 	if err != nil {
 		ds, err = c.bq.CreateDataset(ctx, dt.Datatype)
-		countOp("create-dataset", err)
+		incrementOpsMetric("create-dataset", err)
 		if err != nil {
 			log.Printf("failed to create BigQuery dataset %s: %v", dt.Dataset(), err)
 			return err
@@ -115,7 +115,7 @@ func (c *ClientV3) processDatatype(ctx context.Context, dt *apiv3.Datatype, opts
 	_, err = c.bq.GetTableMetadata(ctx, ds, dt.Table())
 	if err != nil {
 		_, err = c.bq.CreateTableV3(ctx, ds, dt)
-		countOp("create-table", err)
+		incrementOpsMetric("create-table", err)
 		if err != nil {
 			log.Printf("failed to create BigQuery table %s.%s: %v", dt.Dataset(), dt.Table(), err)
 			return err
@@ -133,7 +133,7 @@ func (c *ClientV3) processDatatype(ctx context.Context, dt *apiv3.Datatype, opts
 	// NULLABLE columns): with an incompatible file, this update fails and
 	// no date of the datatype is loaded until the file is fixed.
 	err = c.bq.UpdateSchemaV3(ctx, ds, dt)
-	countOp("update-schema", err)
+	incrementOpsMetric("update-schema", err)
 	if err != nil {
 		log.Printf("failed to update BigQuery table %s.%s: %v", dt.Dataset(), dt.Table(), err)
 		return err
@@ -141,7 +141,7 @@ func (c *ClientV3) processDatatype(ctx context.Context, dt *apiv3.Datatype, opts
 
 	// Load data.
 	err = c.load(ctx, ds, dt, opts)
-	countOp("load", err)
+	incrementOpsMetric("load", err)
 	return err
 }
 
