@@ -43,7 +43,10 @@ type fakeStorageV3 struct {
 }
 
 func (s *fakeStorageV3) GetDatatypes(ctx context.Context) ([]*apiv3.Datatype, error) {
-	return s.datatypes, s.datatypesErr
+	if s.datatypesErr != nil {
+		return nil, s.datatypesErr
+	}
+	return s.datatypes, nil
 }
 
 func (s *fakeStorageV3) GetDirs(ctx context.Context, dt *apiv3.Datatype, start, end string) ([]gcsv3.Dir, error) {
@@ -546,14 +549,11 @@ func TestClientV3_Load(t *testing.T) {
 			wantLoads: 1,
 		},
 		{
-			// The request fails, and the datatypes that storage did return
-			// are still loaded.
 			name:         "datatypes-error",
 			bq:           &fakeBQV3{},
 			datatypesErr: errFake,
 			opts:         "period=daily",
 			want:         http.StatusInternalServerError,
-			wantLoads:    1,
 		},
 	}
 	for _, tt := range tests {
@@ -580,8 +580,8 @@ func TestClientV3_Load(t *testing.T) {
 }
 
 func TestClientV3_Load_duplicateTable(t *testing.T) {
-	// Two buckets with the same experiment and datatype share a table:
-	// neither is loaded and the request fails. The other datatype is loaded.
+	// Two buckets with the same experiment and datatype share a table: the
+	// request fails and nothing is loaded, not even the other datatype.
 	other := apiv3.NewDatatype(api.DatatypeOpts{Name: "ndt7", Experiment: "load-duplicate", Version: "v3"}, "gs://archive-mlab-bar/autoload/v3")
 	storage := &fakeStorageV3{
 		datatypes: []*apiv3.Datatype{v3Datatype("load-duplicate"), other, v3Datatype("load-unique")},
@@ -597,9 +597,8 @@ func TestClientV3_Load_duplicateTable(t *testing.T) {
 	if resp.StatusCode != http.StatusInternalServerError {
 		t.Errorf("ClientV3.Load() status = %d, want %d", resp.StatusCode, http.StatusInternalServerError)
 	}
-	// Only load-unique is processed.
-	if bq.updateCount != 1 || len(bq.calls) != 1 {
-		t.Errorf("ClientV3.Load() processed %d datatypes with %d loads, want 1 and 1", bq.updateCount, len(bq.calls))
+	if bq.updateCount != 0 || len(bq.calls) != 0 {
+		t.Errorf("ClientV3.Load() processed %d datatypes with %d loads, want 0 and 0", bq.updateCount, len(bq.calls))
 	}
 }
 

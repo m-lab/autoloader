@@ -68,7 +68,7 @@ func (c *Client) GetDatatypes(ctx context.Context) ([]*apiv3.Datatype, error) {
 			dt, err := getDatatype(ctx, bucket, schema)
 			if err != nil {
 				log.Printf("skipping v3 schema: %v", err)
-				return err
+				return nil
 			}
 
 			datatypes = append(datatypes, dt)

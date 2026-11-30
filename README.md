@@ -10,7 +10,7 @@ The autoloader serves one route per archive layout: `/v1/load`, `/v2/load` and `
 - Objects: `autoload/v3/org=<name>/<experiment>/<datatype>/YYYY/MM/DD/<file>.jsonl.gz`.
 - Schema files: `autoload/v3/tables/<experiment>/<datatype>.table.json`. The schema must not define an `org` column; the autoloader adds it as the first column.
 - Destination: dataset `autoload_v3_<experiment>`, table `<datatype>_raw`, partitioned by day on `date` and clustered by `org`. The `org` column is taken from the object path, not from the rows.
-- No two buckets in one deployment may hold the same experiment and datatype under `autoload/v3/tables/`, because the destination name does not include the bucket. Different buckets may hold different datatypes. A datatype found in two buckets is loaded from neither, and `/v3/load` returns an error while the other datatypes are still loaded. If a bucket cannot be listed, nothing is loaded.
+- No two buckets in one deployment may hold the same experiment and datatype under `autoload/v3/tables/`, because the destination name does not include the bucket. Different buckets may hold different datatypes. If two buckets hold the same datatype, or a bucket cannot be listed, `/v3/load` returns an error and nothing is loaded.
 
 Loading:
 
