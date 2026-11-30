@@ -7,4 +7,5 @@ func TestLintMetrics(t *testing.T) {
 	BigQueryOperationsTotal.WithLabelValues("version", "experiment", "datatype", "operation", "status")
 	LoadedDates.WithLabelValues("version", "experiment", "datatype", "period", "status")
 	LoadErrorsTotal.WithLabelValues("version", "experiment", "datatype", "org", "reason")
+	LoadRequestsTotal.WithLabelValues("version", "code")
 }

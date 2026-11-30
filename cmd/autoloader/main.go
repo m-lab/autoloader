@@ -12,9 +12,12 @@ import (
 	gcsv2 "github.com/m-lab/autoloader/gcs/v2"
 	gcsv3 "github.com/m-lab/autoloader/gcs/v3"
 	"github.com/m-lab/autoloader/handler"
+	"github.com/m-lab/autoloader/metrics"
 	"github.com/m-lab/go/flagx"
 	"github.com/m-lab/go/prometheusx"
 	"github.com/m-lab/go/rtx"
+	"github.com/prometheus/client_golang/prometheus"
+	"github.com/prometheus/client_golang/prometheus/promhttp"
 )
 
 var (
@@ -34,6 +37,13 @@ func init() {
 	flag.StringVar(&gcsProject, "gcs-project", "mlab-sandbox", "GCS project")
 	flag.StringVar(&mlabBucket, "mlab-bucket", "", "Archive bucket name containing data from M-Lab's platform")
 	flag.Var(&bucketNames, "buckets", "Archive bucket names in Google Cloud Storage")
+}
+
+// instrument counts the requests to a load handler in
+// metrics.LoadRequestsTotal, by HTTP status code.
+func instrument(version string, h http.HandlerFunc) http.Handler {
+	counter := metrics.LoadRequestsTotal.MustCurryWith(prometheus.Labels{"version": version})
+	return promhttp.InstrumentHandlerCounter(counter, h)
 }
 
 func main() {
@@ -64,17 +74,17 @@ func main() {
 	hndlr := handler.NewClient(gcs, bq)
 
 	mux := http.NewServeMux()
-	mux.HandleFunc("/v1/load", http.HandlerFunc(hndlr.Load))
+	mux.Handle("/v1/load", instrument("v1", hndlr.Load))
 
 	// V2 API.
 	gcsV2 := gcsv2.NewClient(storage, bucketNames)
 	hndlrV2 := handler.NewClient(gcsV2, bq)
-	mux.HandleFunc("/v2/load", http.HandlerFunc(hndlrV2.Load))
+	mux.Handle("/v2/load", instrument("v2", hndlrV2.Load))
 
 	// V3 API.
 	gcsV3 := gcsv3.NewClient(storage, bucketNames)
 	hndlrV3 := handler.NewClientV3(gcsV3, bq)
-	mux.HandleFunc("/v3/load", http.HandlerFunc(hndlrV3.Load))
+	mux.Handle("/v3/load", instrument("v3", hndlrV3.Load))
 
 	srv := &http.Server{
 		Addr:    listenAddr,
