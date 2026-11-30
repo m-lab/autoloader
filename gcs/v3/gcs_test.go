@@ -51,6 +51,7 @@ func TestClient_GetDatatypes(t *testing.T) {
 		buckets []string
 		objs    []fakestorage.Object
 		want    []*apiv3.Datatype
+		wantErr bool
 	}{
 		{
 			name:    "seed",
@@ -69,8 +70,8 @@ func TestClient_GetDatatypes(t *testing.T) {
 			},
 		},
 		{
-			// The same experiment and datatype in a second bucket would share
-			// the destination table: only the first bucket's is kept.
+			// The same experiment and datatype in a second bucket is returned
+			// too: the caller decides what to do with it.
 			name:    "duplicate-in-second-bucket",
 			buckets: []string{testBucket, "archive-mlab-bar"},
 			objs: []fakestorage.Object{
@@ -89,6 +90,15 @@ func TestClient_GetDatatypes(t *testing.T) {
 					Bucket:      &storagex.Bucket{BucketHandle: &storage.BucketHandle{}},
 				}, "gs://"+testBucket+"/autoload/v3"),
 				apiv3.NewDatatype(api.DatatypeOpts{
+					Name:        "ndt7",
+					Experiment:  "ndt",
+					Version:     "v3",
+					Location:    "US",
+					Schema:      schema,
+					UpdatedTime: time.Date(2023, 02, 02, 3, 15, 0, 0, time.UTC),
+					Bucket:      &storagex.Bucket{BucketHandle: &storage.BucketHandle{}},
+				}, "gs://archive-mlab-bar/autoload/v3"),
+				apiv3.NewDatatype(api.DatatypeOpts{
 					Name:        "scamper2",
 					Experiment:  "ndt",
 					Version:     "v3",
@@ -100,10 +110,14 @@ func TestClient_GetDatatypes(t *testing.T) {
 			},
 		},
 		{
+			// A bucket that cannot be listed fails the whole call.
 			name:    "inexistent-bucket",
-			buckets: []string{"archive-not-existent"},
-			objs:    []fakestorage.Object{},
-			want:    []*apiv3.Datatype{},
+			buckets: []string{testBucket, "archive-not-existent"},
+			objs: []fakestorage.Object{
+				obj(testBucket, prefix+"tables/ndt/ndt7.table.json", schema),
+			},
+			want:    nil,
+			wantErr: true,
 		},
 		{
 			name:    "invalid-schema-file",
@@ -132,7 +146,10 @@ func TestClient_GetDatatypes(t *testing.T) {
 			defer server.Stop()
 			c := NewClient(server.Client(), tt.buckets)
 
-			got := c.GetDatatypes(context.Background())
+			got, err := c.GetDatatypes(context.Background())
+			if (err != nil) != tt.wantErr {
+				t.Errorf("Client.GetDatatypes() error = %v, wantErr %v", err, tt.wantErr)
+			}
 			if !cmp.Equal(got, tt.want, cmpopts.IgnoreUnexported(storagex.Bucket{}, storage.BucketHandle{})) {
 				t.Errorf("Client.GetDatatypes() = %v, want %v", got, tt.want)
 			}

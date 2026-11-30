@@ -20,7 +20,7 @@ import (
 
 var (
 	// orgPrefix matches a top-level "org=<name>" prefix and captures the name.
-	orgPrefix = regexp.MustCompile(`^org=(` + apiv3.OrgNamePattern + `)$`)
+	orgPrefix = regexp.MustCompile(`^` + apiv3.OrgKey + `=(` + apiv3.OrgNamePattern + `)$`)
 	// dateDir matches the "YYYY/MM/DD/" start of an object name relative to
 	// its datatype directory and captures the date.
 	dateDir = regexp.MustCompile(`^(\d{4}/\d{2}/\d{2})/`)
@@ -59,40 +59,27 @@ func NewClient(c *storage.Client, names []string) *Client {
 
 // GetDatatypes gets a list of datatypes for the Client's buckets. A datatype is
 // denoted by a schema file "autoload/v3/tables/<experiment>/<datatype>.table.json".
-func (c *Client) GetDatatypes(ctx context.Context) []*apiv3.Datatype {
+// If a bucket cannot be listed, it returns an error and no datatypes.
+func (c *Client) GetDatatypes(ctx context.Context) ([]*apiv3.Datatype, error) {
 	datatypes := make([]*apiv3.Datatype, 0)
-	// Destination tables seen so far and the schema object that claimed them.
-	seen := map[string]string{}
 
 	for _, bucket := range c.Buckets {
 		err := bucket.Walk(ctx, path.Join(prefix, "tables"), func(schema *storagex.Object) error {
 			dt, err := getDatatype(ctx, bucket, schema)
 			if err != nil {
 				log.Printf("skipping v3 schema: %v", err)
-				return err
+				return nil
 			}
-
-			// The destination table has no bucket in its name. Two buckets
-			// with the same experiment and datatype would overwrite each
-			// other's partitions, so only the first one is loaded.
-			table := dt.Dataset() + "." + dt.Table()
-			source := "gs://" + schema.Bucket + "/" + schema.Name
-			if first, ok := seen[table]; ok {
-				err := fmt.Errorf("%s is already loaded from %s", table, first)
-				log.Printf("skipping v3 schema %s: %v", source, err)
-				return err
-			}
-			seen[table] = source
 
 			datatypes = append(datatypes, dt)
 			return nil
 		})
 		if err != nil {
-			log.Printf("failed to list v3 schemas: %v", err)
+			return nil, fmt.Errorf("failed to list v3 schemas: %w", err)
 		}
 	}
 
-	return datatypes
+	return datatypes, nil
 }
 
 // getDatatype creates the datatype for a schema object.
@@ -180,7 +167,7 @@ func (c *Client) GetDirs(ctx context.Context, dt *apiv3.Datatype, start, end str
 
 	var dirs []Dir
 	for _, org := range orgs {
-		orgDirs, err := getOrgDirs(ctx, dt.Bucket, org, path.Join(prefix, "org="+org, dt.Experiment, dt.Name), start, end)
+		orgDirs, err := getOrgDirs(ctx, dt.Bucket, org, path.Join(prefix, apiv3.OrgKey+"="+org, dt.Experiment, dt.Name), start, end)
 		if err != nil {
 			log.Printf("failed to list bucket: %v", err)
 			return nil, err

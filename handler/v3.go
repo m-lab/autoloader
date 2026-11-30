@@ -32,7 +32,8 @@ type ClientV3 struct {
 // StorageClientV3 is an interface for types that support the storage
 // operations of v3 datatypes.
 type StorageClientV3 interface {
-	GetDatatypes(context.Context) []*apiv3.Datatype
+	// GetDatatypes returns either the datatypes or an error, never both.
+	GetDatatypes(context.Context) ([]*apiv3.Datatype, error)
 	GetDirs(context.Context, *apiv3.Datatype, string, string) ([]gcsv3.Dir, error)
 }
 
@@ -66,8 +67,19 @@ func (c *ClientV3) Load(w http.ResponseWriter, r *http.Request) {
 	}
 
 	ctx := r.Context()
+	datatypes, err := c.storage.GetDatatypes(ctx)
+	if err == nil {
+		err = checkUniqueTables(datatypes)
+	}
+	if err != nil {
+		log.Printf("failed to get v3 datatypes: %v", err)
+		w.WriteHeader(http.StatusInternalServerError)
+		w.Write([]byte("failed to get v3 datatypes: " + err.Error()))
+		return
+	}
+
 	errs := []string{}
-	for _, dt := range c.storage.GetDatatypes(ctx) {
+	for _, dt := range datatypes {
 		t := time.Now()
 		status := "OK"
 		if err := c.processDatatype(ctx, dt, opts); err != nil {
@@ -84,6 +96,22 @@ func (c *ClientV3) Load(w http.ResponseWriter, r *http.Request) {
 	}
 
 	w.WriteHeader(http.StatusOK)
+}
+
+// checkUniqueTables returns an error if two datatypes have the same
+// destination table. A table's name has no bucket in it and a load replaces a
+// whole partition, so two buckets with the same experiment and datatype would
+// overwrite each other's data.
+func checkUniqueTables(datatypes []*apiv3.Datatype) error {
+	sources := map[string]string{}
+	for _, dt := range datatypes {
+		table := dt.Dataset() + "." + dt.Table()
+		if first, ok := sources[table]; ok {
+			return fmt.Errorf("%s has more than one source: %s, %s", table, first, dt.HivePrefix)
+		}
+		sources[table] = dt.HivePrefix
+	}
+	return nil
 }
 
 // processDatatype gets or creates the dataset and the table of a
@@ -260,7 +288,7 @@ func (c *ClientV3) loadDate(ctx context.Context, ds bqiface.Dataset, dt *apiv3.D
 
 // orgInPath captures the org of an object path under a hive prefix. It only
 // matches valid org names (see apiv3.OrgNamePattern).
-var orgInPath = regexp.MustCompile(`/org=(` + apiv3.OrgNamePattern + `)/`)
+var orgInPath = regexp.MustCompile(`/` + apiv3.OrgKey + `=(` + apiv3.OrgNamePattern + `)/`)
 
 // unknown is the label value for an org or a reason that an error does not
 // name.

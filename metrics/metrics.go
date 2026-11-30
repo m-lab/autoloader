@@ -52,4 +52,15 @@ var (
 		},
 		[]string{"version", "experiment", "datatype", "org", "reason"},
 	)
+
+	// LoadRequestsTotal counts the load requests by API version and HTTP
+	// status code. Unlike the per-datatype metrics, it also counts the
+	// requests that fail before any datatype is processed.
+	LoadRequestsTotal = promauto.NewCounterVec(
+		prometheus.CounterOpts{
+			Name: "autoloader_load_requests_total",
+			Help: "The number of load requests, by API version and HTTP status code.",
+		},
+		[]string{"version", "code"},
+	)
 )

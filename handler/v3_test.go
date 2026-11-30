@@ -36,13 +36,17 @@ var (
 
 // fakeStorageV3 is a StorageClientV3 that returns scripted results.
 type fakeStorageV3 struct {
-	datatypes []*apiv3.Datatype
-	dirs      []gcsv3.Dir
-	err       error
+	datatypes    []*apiv3.Datatype
+	datatypesErr error
+	dirs         []gcsv3.Dir
+	err          error
 }
 
-func (s *fakeStorageV3) GetDatatypes(ctx context.Context) []*apiv3.Datatype {
-	return s.datatypes
+func (s *fakeStorageV3) GetDatatypes(ctx context.Context) ([]*apiv3.Datatype, error) {
+	if s.datatypesErr != nil {
+		return nil, s.datatypesErr
+	}
+	return s.datatypes, nil
 }
 
 func (s *fakeStorageV3) GetDirs(ctx context.Context, dt *apiv3.Datatype, start, end string) ([]gcsv3.Dir, error) {
@@ -528,25 +532,36 @@ func TestClientV3_processDatatype(t *testing.T) {
 
 func TestClientV3_Load(t *testing.T) {
 	tests := []struct {
-		name string
-		bq   *fakeBQV3
-		opts string
-		want int
+		name         string
+		bq           *fakeBQV3
+		datatypesErr error
+		opts         string
+		want         int
+		wantLoads    int
 	}{
-		{name: "success", bq: &fakeBQV3{}, opts: "period=daily", want: http.StatusOK},
+		{name: "success", bq: &fakeBQV3{}, opts: "period=daily", want: http.StatusOK, wantLoads: 1},
 		{name: "invalid-opts", bq: &fakeBQV3{}, opts: "period=invalid", want: http.StatusBadRequest},
 		{
-			name: "load-error",
-			bq:   loadErrs(map[string]error{part18: errFake}),
-			opts: "period=daily",
-			want: http.StatusInternalServerError,
+			name:      "load-error",
+			bq:        loadErrs(map[string]error{part18: errFake}),
+			opts:      "period=daily",
+			want:      http.StatusInternalServerError,
+			wantLoads: 1,
+		},
+		{
+			name:         "datatypes-error",
+			bq:           &fakeBQV3{},
+			datatypesErr: errFake,
+			opts:         "period=daily",
+			want:         http.StatusInternalServerError,
 		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			storage := &fakeStorageV3{
-				datatypes: []*apiv3.Datatype{v3Datatype("load-" + tt.name)},
-				dirs:      []gcsv3.Dir{v3Dir("a", day18, time.Time{})},
+				datatypes:    []*apiv3.Datatype{v3Datatype("load-" + tt.name)},
+				datatypesErr: tt.datatypesErr,
+				dirs:         []gcsv3.Dir{v3Dir("a", day18, time.Time{})},
 			}
 			c := NewClientV3(storage, tt.bq)
 			srv := httptest.NewServer(http.HandlerFunc(c.Load))
@@ -557,7 +572,33 @@ func TestClientV3_Load(t *testing.T) {
 			if resp.StatusCode != tt.want {
 				t.Errorf("ClientV3.Load() status = %d, want %d", resp.StatusCode, tt.want)
 			}
+			if len(tt.bq.calls) != tt.wantLoads {
+				t.Errorf("ClientV3.Load() loads = %d, want %d", len(tt.bq.calls), tt.wantLoads)
+			}
 		})
+	}
+}
+
+func TestClientV3_Load_duplicateTable(t *testing.T) {
+	// Two buckets with the same experiment and datatype share a table: the
+	// request fails and nothing is loaded, not even the other datatype.
+	other := apiv3.NewDatatype(api.DatatypeOpts{Name: "ndt7", Experiment: "load-duplicate", Version: "v3"}, "gs://archive-mlab-bar/autoload/v3")
+	storage := &fakeStorageV3{
+		datatypes: []*apiv3.Datatype{v3Datatype("load-duplicate"), other, v3Datatype("load-unique")},
+		dirs:      []gcsv3.Dir{v3Dir("a", day18, time.Time{})},
+	}
+	bq := &fakeBQV3{}
+	c := NewClientV3(storage, bq)
+	srv := httptest.NewServer(http.HandlerFunc(c.Load))
+	defer srv.Close()
+	resp, err := http.Get(srv.URL + "?period=daily")
+	testingx.Must(t, err, "failed to get test request")
+
+	if resp.StatusCode != http.StatusInternalServerError {
+		t.Errorf("ClientV3.Load() status = %d, want %d", resp.StatusCode, http.StatusInternalServerError)
+	}
+	if bq.updateCount != 0 || len(bq.calls) != 0 {
+		t.Errorf("ClientV3.Load() processed %d datatypes with %d loads, want 0 and 0", bq.updateCount, len(bq.calls))
 	}
 }
 
