@@ -61,11 +61,13 @@ func (c *ClientV2) GetDatatypes(ctx context.Context) []*api.Datatype {
 		}
 		b := &BucketV2{Bucket: bucket, Organizations: orgs}
 
+		// On error, the callback logs and explicitly returns nil to signal
+		// that we want to process other datatypes.
 		b.Walk(ctx, path.Join(prefix, "tables"), func(schema *storagex.Object) error {
 			dts, err := getDatatypes(ctx, b, schema)
 			if err != nil {
 				log.Printf("failed to get datatypes for schema: %v", err)
-				return err
+				return nil
 			}
 
 			datatypes = append(datatypes, dts...)
