@@ -64,6 +64,8 @@ func (c *Client) GetDatatypes(ctx context.Context) ([]*apiv3.Datatype, error) {
 	datatypes := make([]*apiv3.Datatype, 0)
 
 	for _, bucket := range c.Buckets {
+		// On error, the callback logs and explicitly returns nil to signal
+		// that we want to process other datatypes.
 		err := bucket.Walk(ctx, path.Join(prefix, "tables"), func(schema *storagex.Object) error {
 			dt, err := getDatatype(ctx, bucket, schema)
 			if err != nil {

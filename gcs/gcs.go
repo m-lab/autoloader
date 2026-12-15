@@ -2,7 +2,6 @@ package gcs
 
 import (
 	"context"
-	"fmt"
 	"io"
 	"log"
 	"path"
@@ -67,15 +66,19 @@ func (c *Client) GetDatatypes(ctx context.Context) []*api.Datatype {
 	datatypes := make([]*api.Datatype, 0)
 
 	for _, bucket := range c.Buckets {
+		// On error, the callback logs and explicitly returns nil to signal
+		// that we want to process other datatypes.
 		bucket.Walk(ctx, prefix, func(o *storagex.Object) error {
 			file, err := ReadFile(ctx, o.ObjectHandle)
 			if err != nil || len(file) == 0 {
-				return fmt.Errorf("invalid schema file under %s", o.Name)
+				log.Printf("invalid schema file under %s", o.Name)
+				return nil
 			}
 
 			attrs, err := bucket.Attrs(ctx)
 			if err != nil {
-				return err
+				log.Printf("failed to get bucket attributes: %v", err)
+				return nil
 			}
 
 			dir, filename := path.Split(o.Name)

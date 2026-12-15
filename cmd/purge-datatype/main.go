@@ -81,12 +81,20 @@ func deleteObjects(ctx context.Context, bucket *storagex.Bucket, path string) er
 		return err
 	}
 	log.Println("GCS", attrs.Name)
+
+	// On error, the callback only logs and explicitly returns nil to signal
+	// that deleting the datatype is a best effort: we want to continue and
+	// try to delete the other objects.
 	return bucket.Walk(ctx, path, func(o *storagex.Object) error {
 		log.Println("\tdelete:", o.ObjectName())
 		if dryrun {
 			return nil
 		}
-		return o.Delete(ctx)
+		if err := o.Delete(ctx); err != nil {
+			log.Printf("\tfailed to delete %s: %v", o.ObjectName(), err)
+			return nil
+		}
+		return nil
 	})
 }
 func deleteTable(ctx context.Context, client *bigquery.Client, dataset, table string) error {
